@@ -816,6 +816,21 @@ body{padding-left:232px}
 <div class="wrap" id="app"></div>
 <dialog id="dlg"></dialog>
 <input type="file" id="file" accept=".csv,.txt" hidden>
+<style>
+body,[dir=rtl] body{padding:0 0 128px}
+#side,[dir=rtl] #side{display:flex;flex-direction:row;align-items:flex-end;justify-content:center;gap:min(10px,1vw);position:fixed;inset:auto auto 10px 50%;transform:translateX(-50%);width:max-content;height:auto;padding:0 min(40px,3vw) 14px;background:none;border:0;overflow:visible;z-index:60;direction:ltr}
+#side b{display:none}
+#side::before{content:'';position:absolute;z-index:-1;left:0;right:0;bottom:3px;height:40px;clip-path:polygon(5% 0,95% 0,100% 100%,0 100%);background:linear-gradient(180deg,rgba(150,150,150,.28),rgba(190,190,190,.55) 70%,rgba(255,255,255,.9) 92%,#8c8c8c 93%)}
+#side::after{content:'';position:absolute;z-index:-1;left:0;right:0;bottom:0;height:3px;background:#6a6a6a;border-radius:0 0 4px 4px}
+#side button,#side button:hover,#side button.on,[dir=rtl] #side button{box-shadow:none!important;transform:none;position:relative;display:block;padding:0;background:none!important;border:0;border-radius:12px;width:min(62px,11vw);flex:none;transition:width .12s;cursor:pointer;color:var(--ink)}
+#side button svg{display:block;width:100%;height:auto;aspect-ratio:1;stroke:none;-webkit-box-reflect:below 0 linear-gradient(transparent 62%,rgba(0,0,0,.35))}
+#side button span{position:absolute;left:50%;bottom:calc(100% + 8px);transform:translateX(-50%);background:var(--ink);color:var(--bg);font-size:12px;font-weight:600;padding:4px 10px;border-radius:12px;white-space:nowrap;opacity:0;pointer-events:none}
+#side button:hover span,#side button:focus-visible span{opacity:1}
+#side button.on::after{content:'';position:absolute;left:50%;bottom:-10px;width:6px;height:6px;margin-left:-3px;border-radius:50%;background:var(--ink)}
+#toast{bottom:130px!important}
+#bottom{display:none!important}
+:root[data-theme=dark] #side::before{background:linear-gradient(180deg,rgba(255,255,255,.08),rgba(255,255,255,.2) 70%,rgba(255,255,255,.45) 92%,#555 93%)}
+</style>
 <script>
 const $=id=>document.getElementById(id);
 function el(tag,props,...kids){const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e}
@@ -1702,6 +1717,29 @@ nav('Home','Beranda','<path d="M3 11l9-8 9 8M5 10v10h14V10"/>','Akses','Home');
 for(const [k,t] of GROUPS){if(k=='Energy')nav('Fisika','Fisika','<circle cx="12" cy="12" r="1.8"/><ellipse cx="12" cy="12" rx="10" ry="4"/><ellipse cx="12" cy="12" rx="10" ry="4" transform="rotate(60 12 12)"/><ellipse cx="12" cy="12" rx="10" ry="4" transform="rotate(120 12 12)"/>','Fisika','Home');
   if(k!='Debugger'&&!HUBS.Fisika.includes(k))nav(k,t,I[k],Object.keys(HUBS).find(h=>HUBS[h].includes(k)),k)}
 document.body.append(side);
+// ---------- dock: original icons in the app's greys ----------
+(()=>{
+const R=(x,y,w,h,r,f,x_='')=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${f}" ${x_}/>`;
+const C=(x,y,r,f,x_='')=>`<circle cx="${x}" cy="${y}" r="${r}" fill="${f}" ${x_}/>`;
+const P=(d,f='none',c='',w=2.5)=>`<path d="${d}" fill="${f}"${c?` stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"`:''}/>`;
+const grad='<defs><linearGradient id="dkD" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#777"/><stop offset="1" stop-color="#111"/></linearGradient><linearGradient id="dkL" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#c4c4c4"/></linearGradient></defs>';
+const D='url(#dkD)',L='url(#dkL)';
+const ICON={
+Home:R(4,5,56,56,10,D)+P('M14 33L32 17l18 16v19H38V40H26v12H14z',L),
+File:R(10,4,44,57,5,D)+R(16,4,3,57,0,'#999')+R(52,10,6,13,2,L)+R(52,27,6,13,2,'#999')+R(25,17,22,17,3,L)+P('M29 23h14M29 28h10','none','#333'),
+Data:R(7,9,50,52,7,L,'stroke="#888"')+P('M7 24V16q0-7 7-7h36q7 0 7 7v8z',D)+P('M7 36h50M7 48h50M24 24v37M41 24v37','none','#777',1.8)+R(18,4,4,11,2,'#555')+R(42,4,4,11,2,'#555'),
+Analyze:C(32,33,29,'#bbb')+C(32,33,26,D)+P('M13 38a19 19 0 0 1 38 0','none','#eee',3)+P('M32 39l12-15','none','#fff',3.5)+C(32,39,4,L)+R(22,47,20,5,2,'#888'),
+Graphs:'<g transform="rotate(-8 32 33)">'+R(6,9,52,48,2,L,'stroke="#999" stroke-width="2" stroke-dasharray="3 3"')+R(12,15,40,36,1,D)+P('M16 45l9-11 8 6 14-18','none','#fff',3.5)+'</g>',
+Fisika:C(32,33,29,'#999')+C(32,33,26,L)+[0,60,120].map(a=>`<ellipse cx="32" cy="33" rx="22" ry="8" fill="none" stroke="#333" stroke-width="2.2" transform="rotate(${a} 32 33)"/>`).join('')+C(32,33,5,D),
+Lab:'<g transform="rotate(-14 28 30)">'+R(7,10,36,40,2,L,'stroke="#999"')+R(11,14,28,26,1,'#888')+'</g><g transform="rotate(8 36 36)">'+R(17,14,40,46,2,L,'stroke="#999"')+R(21,18,32,32,1,D)+P('M32 23h10M34 23v9l-8 13q-1 3 2 3h18q3 0 2-3l-8-13v-9','none','#fff')+'</g>'
+};
+const bs=[...side.querySelectorAll('button')];
+bs.forEach(b=>{const g=b.dataset.g,v=b.querySelector('svg'),art=ICON[g]||ICON.Home;v.setAttribute('viewBox','0 0 64 64');v.removeAttribute('fill');v.removeAttribute('stroke');v.innerHTML=grad+art});
+// magnify icons near the pointer
+const calmDock=matchMedia('(prefers-reduced-motion:reduce)');
+side.addEventListener('pointermove',e=>{if(calmDock.matches||e.pointerType=='touch')return;const x=e.clientX,mids=bs.map(b=>{const r=b.getBoundingClientRect();return r.left+r.width/2});const base=Math.min(62,innerWidth*.11);bs.forEach((b,i)=>b.style.width=base*(1+.48*Math.max(0,1-Math.abs(x-mids[i])/(base*2.1)))+'px')});
+side.addEventListener('pointerleave',()=>bs.forEach(b=>b.style.width=''));
+})();
 const baseMark=markNav;
 markNav=()=>{baseMark();for(const b of side.querySelectorAll('button')){const g=b.dataset.g,fisika=HUBS.Fisika.includes(group)||group=='Home'&&hub=='Fisika';b.classList.toggle('on',g=='Fisika'?fisika:g==group&&!(g=='Home'&&hub=='Fisika'))}};
 // ---------- ilustrasi orisinal: garis tinta, warna mengikuti tema ----------
