@@ -492,6 +492,7 @@ std::vector<Calc> calcs() {
 }
 
 #include "ai.hpp"
+#include "auth.hpp"
 
 #include <fstream>
 #include <mutex>
@@ -894,7 +895,7 @@ function save(){const a=el('a',{href:URL.createObjectURL(new Blob([csv(true)])),
 function toast(msg){let t=$('toast');if(!t){t=el('div',{id:'toast'});t.style.cssText='position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:10px;font-size:13px;z-index:50;transition:opacity .25s;pointer-events:none';document.body.append(t)}t.textContent=msg;t.style.opacity=1;clearTimeout(t._h);t._h=setTimeout(()=>t.style.opacity=0,1800)}
 
 async function run(data){
-  try{const r=await fetch('/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});return(await r.json()).text}
+  try{const r=await fetch('/run',{method:'POST',headers:{'Content-Type':'application/json','X-Calcyulus':'1'},body:JSON.stringify(data)});return(await r.json()).text}
   catch(e){return 'Error: the app is not running.'}
 }
 async function copy(text,btn){try{await navigator.clipboard.writeText(text)}catch(e){const t=el('textarea',{value:text});document.body.append(t);t.select();document.execCommand('copy');t.remove()}
@@ -973,16 +974,59 @@ function debugView(animate){
 }
 
 let homeView;
-const DEMO={nama:'guru',sandi:'demo123'};
+const post=(url,body)=>fetch(url,{method:'POST',headers:{'Content-Type':'application/json','X-Calcyulus':'1'},body});
+let profile=null,savedData=null,userIn=false,lastUse=Date.now();
+const vaultText=()=>JSON.stringify({names,rows,types,history,profile});
+let saving=Promise.resolve();
+function saveVault(){
+  return saving=saving.then(async()=>{
+    if(!userIn)return true;
+    const now=vaultText();if(now===savedData)return true;
+    try{const r=await post('/vault',now);if(r.status==401){location.reload();return false}if(!r.ok)throw 0;savedData=now;return true}
+    catch(e){toast('Data belum tersimpan');return false}
+  });
+}
+async function openVault(){
+  const r=await fetch('/vault'),j=await r.json();
+  if(!r.ok)throw new Error(j.error);
+  if(j.data){const d=JSON.parse(j.data);({names,rows,types,history}=d);profile=d.profile||null;types=types.map(t=>t||undefined)}
+  else{types=[];history=[];profile=null;sample()}
+  undoS=[];redoS=[];lastResult=null;savedData=j.data?vaultText():null;userIn=true;info();
+}
+async function signOut(){if(!await saveVault())return;userIn=false;await post('/logout');location.reload()}
+setInterval(saveVault,1000);
+for(const n of['pointerdown','keydown'])addEventListener(n,()=>lastUse=Date.now(),true);
+setInterval(()=>{if(userIn&&Date.now()-lastUse>15*60e3)signOut()},10000);
+addEventListener('beforeunload',e=>{if(userIn&&vaultText()!==savedData){saveVault();e.preventDefault();e.returnValue=''}});
 function showLogin(){
-  const nama=el('input',{type:'text',autocomplete:'off'}),sandi=el('input',{type:'password',autocomplete:'off'}),pesan=el('p',{role:'alert',style:'color:#434343;min-height:22px'});
-  const masuk=()=>{wrap.remove();hub='Akses';go('Home')};
+  const nama=el('input',{type:'text',id:'lname',autocomplete:'username'}),sandi=el('input',{type:'password',id:'lpass',autocomplete:'current-password'}),pesan=el('p',{role:'alert',style:'color:var(--muted);min-height:22px'});
+  let busy=false,registering=false;
+  const lahir=el('input',{type:'date',id:'lbirth',min:'1900-01-01',max:new Date().toLocaleDateString('en-CA')});
+  const gender=el('select',{id:'lgender'},new Option('Pilih gender',''),new Option('Laki-laki','1'),new Option('Perempuan','2'));
+  const region=el('input',{type:'text',id:'lregion',maxLength:80,placeholder:'Provinsi atau negara'});
+  region.setAttribute('list','regions');
+  const regions=el('datalist',{id:'regions'},...'Aceh,Sumatera Utara,Sumatera Barat,Riau,Kepulauan Riau,Jambi,Sumatera Selatan,Kepulauan Bangka Belitung,Bengkulu,Lampung,DKI Jakarta,Jawa Barat,Banten,Jawa Tengah,DI Yogyakarta,Jawa Timur,Bali,Nusa Tenggara Barat,Nusa Tenggara Timur,Kalimantan Barat,Kalimantan Tengah,Kalimantan Selatan,Kalimantan Timur,Kalimantan Utara,Sulawesi Utara,Gorontalo,Sulawesi Tengah,Sulawesi Barat,Sulawesi Selatan,Sulawesi Tenggara,Maluku,Maluku Utara,Papua,Papua Barat,Papua Barat Daya,Papua Selatan,Papua Tengah,Papua Pegunungan,Luar Indonesia'.split(',').map(v=>new Option(v,v)));
+  const field=(label,box)=>el('div',{className:'field'},el('label',{textContent:label,htmlFor:box.id}),box);
+  const extra=el('div',{hidden:true,style:'display:none;gap:12px'},field('Tanggal lahir',lahir),field('Gender',gender),field('Wilayah (region)',region),regions);
+  const send=async url=>{
+    if(busy)return;
+    if(registering&&(!lahir.value||!lahir.validity.valid||!gender.value||!region.value.trim())){pesan.textContent='Lengkapi tanggal lahir, gender, dan wilayah dengan benar.';return}
+    busy=true;pesan.textContent='Memeriksa…';
+    try{
+      const r=await post(url,JSON.stringify({name:nama.value.trim(),password:sandi.value})),j=await r.json();
+      if(!r.ok){pesan.textContent=j.error;sandi.value='';sandi.focus();return}
+      await openVault();if(registering){profile={birthDate:lahir.value,gender:gender.value,region:region.value.trim()};await saveVault()}sandi.value='';wrap.remove();hub='Akses';go('Home');
+    }catch(e){pesan.textContent=e.message||'Tidak bisa terhubung ke aplikasi.'}
+    finally{busy=false}
+  };
   const ok=btn('Masuk','',()=>{},'primary');ok.type='submit';
-  const form=el('form',{onsubmit:e=>{e.preventDefault();if(nama.value.trim()==DEMO.nama&&sandi.value==DEMO.sandi)masuk();else{pesan.textContent='Nama pengguna atau kata sandi tidak sesuai. Coba lagi.';sandi.value='';sandi.focus()}}},
-    el('div',{className:'field'},el('label',{textContent:'Nama pengguna'}),nama),el('div',{className:'field'},el('label',{textContent:'Kata sandi'}),sandi),pesan,
-    el('div',{className:'actions'},ok,btn('Daftar','',()=>{pesan.textContent='Pendaftaran belum tersedia pada versi ini.'}),btn('Lanjut tanpa akun','',masuk)));
+  const alt=btn('Daftar','',()=>setMode(!registering));
+  const setMode=on=>{registering=on;extra.hidden=!on;extra.style.display=on?'grid':'none';pesan.textContent='';ok.querySelector('span').textContent=on?'Buat akun':'Masuk';alt.querySelector('span').textContent=on?'Sudah punya akun':'Daftar';sandi.autocomplete=on?'new-password':'current-password'};
+  const form=el('form',{style:'display:grid;gap:12px',onsubmit:e=>{e.preventDefault();send(registering?'/register':'/login')}},
+    el('div',{className:'field'},el('label',{textContent:'Nama pengguna',htmlFor:'lname'}),nama),el('div',{className:'field'},el('label',{textContent:'Kata sandi'  ,htmlFor:'lpass'}),sandi),extra,pesan,
+    el('div',{className:'actions'},ok,alt));
   const wrap=el('div',{style:'position:fixed;inset:0;z-index:100;background:var(--bg);display:grid;place-items:center;padding:16px'},
-    el('section',{className:'card',style:'width:min(420px,100%)'},el('div',{className:'panel-h'},el('h2',{textContent:'Masuk ke Calcyulus'})),el('div',{className:'labbody'},form,el('p',{textContent:'Mode contoh: guru / demo123. Belum ada akun sungguhan.',style:'margin-top:12px;color:var(--muted);font-size:12.5px'}))));
+    el('section',{className:'card',style:'width:min(420px,100%)'},el('div',{className:'panel-h'},el('h2',{textContent:'Masuk ke Calcyulus'})),el('div',{className:'labbody'},form,el('p',{textContent:'Belum punya akun? Tekan Daftar. Kata sandi minimal 8 karakter. Kata sandi yang lupa tidak bisa dipulihkan.',style:'margin-top:12px;color:var(--muted);font-size:12.5px'}))));
   wrap.style.alignContent='center';wrap.style.overflow='auto';wrap.prepend(scene(1));document.body.append(wrap);nama.focus();
 }
 function render(animate){
@@ -995,7 +1039,7 @@ function historyCard(){
   const ul=el('ul',{className:'hist'});
   if(!history.length)ul.append(el('li',{},el('b',{textContent:'Belum ada hasil'}),el('span',{textContent:'Hitungan terbaru muncul di sini.'})));
   for(const h of history){const li=el('li');li.append(el('b',{textContent:h.title}),el('small',{textContent:h.time}),el('span',{textContent:h.text.trim().replace(/\n/g,'  ·  '),title:h.text}));ul.append(li)}
-  const clear=el('button',{className:'btn sm',textContent:'Hapus',onclick:()=>{history=[];store('calc-history','[]');render()}});
+  const clear=el('button',{className:'btn sm',textContent:'Hapus',onclick:()=>{history=[];render()}});
   return el('section',{className:'card fade'},el('div',{className:'panel-h'},el('h2',{},svg(I.clock),'Hasil terbaru'),clear),ul);
 }
 
@@ -1178,7 +1222,7 @@ async function compute(cur,fs,key){
   }
   lastResult={key,node};if(resultHost&&resultHost.isConnected)resultHost.replaceChildren(node());
 }
-function addHistory(title,text){history.unshift({title,text,time:new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})});history=history.slice(0,30);store('calc-history',JSON.stringify(history))}
+function addHistory(title,text){history.unshift({title,text,time:new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})});history=history.slice(0,30)}
 function chartData(kind,a){
   const E=evaluator();let pts=rows.map((_,i)=>names.map((_,j)=>E.show(i,j))).map(r=>a.map(i=>r[i-1])).filter(p=>p.every(v=>v!==''&&v!=null&&v!==undefined&&isFinite(v))).map(p=>p.map(Number));
   if(!pts.length)return null;
@@ -1674,8 +1718,8 @@ function labView(animate){
   return root;
 }
 
-try{history=JSON.parse(store('calc-history'))||[]}catch(e){}
-fetch('/list').then(r=>r.json()).then(d=>{list=d;menus();sample();go('Home');store('calc-lang')?showLogin():pickLang()}).catch(()=>{$('app').textContent='Could not load the calculator list.'});
+try{localStorage.removeItem('calc-history')}catch(e){} // remove old unprotected history
+fetch('/list').then(r=>r.json()).then(d=>{list=d;menus();sample();go('Home');sessionStorage.getItem('lang-picked')?(sessionStorage.removeItem('lang-picked'),showLogin()):pickLang()}).catch(()=>{$('app').textContent='Could not load the calculator list.'});
 
 // cursor-following glass light
 document.addEventListener('pointermove',e=>{
@@ -1786,7 +1830,7 @@ const G={File:I.File,Data:I.Data,Analyze:I.Analyze,Graphs:I.Graphs,Energy:I.Ener
 const tile=(name,paths,fn)=>{const b=el('button',{type:'button',className:'tile',title:name,ariaLabel:name,onclick:fn});b.append(svg(paths));return b};
 function credits(){const d=$('dlg');d.replaceChildren(el('h3',{textContent:'Kredit'}),el('p',{textContent:'Calcyulus v2, oleh open based.'}),el('p',{textContent:'Pustaka: cpp-httplib (yhirose) dan JSON for Modern C++ (Niels Lohmann), lisensi MIT.'}),el('button',{className:'btn',textContent:'Tutup',onclick:()=>d.close()}));d.showModal()}
 homeView=animate=>{
-  const items=hub=='Akses'?[tile('Simulasi bandul',I.play,()=>{lab=0;hub='Lab virtual';go('Lab')}),tile('Kredit','<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7h.1"/>',credits),tile('Keluar','<path d="M9 21H4V3h5M16 17l5-5-5-5M21 12H9"/>',showLogin)]
+  const items=hub=='Akses'?[tile('Simulasi bandul',I.play,()=>{lab=0;hub='Lab virtual';go('Lab')}),tile('Kredit','<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7h.1"/>',credits),tile('Keluar','<path d="M9 21H4V3h5M16 17l5-5-5-5M21 12H9"/>',signOut)]
     :HUBS[hub].map(g=>tile(GROUPS.find(x=>x[0]==g)[1],G[g],()=>go(g)));
   const art=hub=='Akses'?people():crowd(Object.keys(HUBS).indexOf(hub));
   return el('div',{className:(animate?'fade ':'')+'hubpage centre'},header(hub,''),el('div',{className:'tiles'},...items),art);
@@ -1828,7 +1872,58 @@ const trID=t=>{const k=t.trim();if(!k)return t;if(ID[k])return t.replace(k,ID[k]
 // ---------- bahasa: en, id, ar, ko, fr, es ----------
 const LANGS={en:'English',id:'Bahasa Indonesia',ar:'العربية',ko:'한국어',fr:'Français',es:'Español'};
 const lang=store('calc-lang');
-const T=`Home|Beranda|الرئيسية|홈|Accueil|Inicio
+const T=`Load sample data|Muat data contoh|تحميل بيانات نموذجية|예제 데이터 불러오기|Charger un exemple|Cargar datos de ejemplo
+Sign in to Calcyulus|Masuk ke Calcyulus|تسجيل الدخول|로그인|Connexion|Iniciar sesión
+Sign in|Masuk|دخول|로그인|Se connecter|Entrar
+Register|Daftar|تسجيل|가입|S’inscrire|Registrarse
+Create account|Buat akun|إنشاء حساب|계정 만들기|Créer un compte|Crear cuenta
+I have an account|Sudah punya akun|لدي حساب|계정이 있습니다|J’ai un compte|Ya tengo cuenta
+Username|Nama pengguna|اسم المستخدم|사용자 이름|Nom d’utilisateur|Usuario
+Password|Kata sandi|كلمة المرور|비밀번호|Mot de passe|Contraseña
+Date of birth|Tanggal lahir|تاريخ الميلاد|생년월일|Date de naissance|Fecha de nacimiento
+Gender|Gender|الجنس|성별|Genre|Género
+Region|Wilayah (region)|المنطقة|지역|Région|Región
+Choose gender|Pilih gender|اختر الجنس|성별 선택|Choisir le genre|Elegir género
+Male|Laki-laki|ذكر|남성|Homme|Hombre
+Female|Perempuan|أنثى|여성|Femme|Mujer
+No account? Press Register. Password needs 8+ characters. A forgotten password cannot be recovered.|Belum punya akun? Tekan Daftar. Kata sandi minimal 8 karakter. Kata sandi yang lupa tidak bisa dipulihkan.|ليس لديك حساب؟ اضغط تسجيل. كلمة المرور 8 أحرف على الأقل، ولا يمكن استعادتها.|계정이 없으면 가입을 누르세요. 비밀번호는 8자 이상이며 복구할 수 없습니다.|Pas de compte ? Appuyez sur S’inscrire. 8 caractères minimum. Mot de passe irrécupérable.|¿Sin cuenta? Pulsa Registrarse. Mínimo 8 caracteres. La contraseña no se puede recuperar.
+Checking…|Memeriksa…|جارٍ التحقق…|확인 중…|Vérification…|Comprobando…
+Complete date of birth, gender and region.|Lengkapi tanggal lahir, gender, dan wilayah dengan benar.|أكمل تاريخ الميلاد والجنس والمنطقة.|생년월일, 성별, 지역을 입력하세요.|Complétez la date de naissance, le genre et la région.|Completa fecha de nacimiento, género y región.
+Wrong username or password|Nama pengguna atau kata sandi salah|اسم المستخدم أو كلمة المرور خطأ|사용자 이름 또는 비밀번호가 틀립니다|Identifiants incorrects|Usuario o contraseña incorrectos
+Username already taken|Nama pengguna sudah dipakai|اسم المستخدم مستخدم|이미 사용 중인 이름입니다|Nom déjà utilisé|El usuario ya existe
+Password needs 8+ characters|Kata sandi minimal 8 karakter|كلمة المرور 8 أحرف على الأقل|비밀번호는 8자 이상|8 caractères minimum|Mínimo 8 caracteres
+Username: 3-32 letters, numbers, . - _|Nama pengguna 3-32 karakter: huruf, angka, titik, - atau _|الاسم: 3-32 حرفًا أو رقمًا أو . - _|이름: 3-32자 (문자, 숫자, . - _)|Nom : 3-32 lettres, chiffres, . - _|Usuario: 3-32 letras, números, . - _
+Too many attempts. Wait 1 minute.|Terlalu banyak percobaan. Tunggu 1 menit.|محاولات كثيرة. انتظر دقيقة.|시도가 너무 많습니다. 1분 기다리세요.|Trop d’essais. Attendez 1 minute.|Demasiados intentos. Espera 1 minuto.
+Do you already have the data file?|Apakah Anda sudah punya file datanya?|هل لديك ملف البيانات؟|데이터 파일이 있나요?|Avez-vous déjà le fichier ?|¿Ya tienes el archivo de datos?
+CSV or TXT. The first row holds variable names.|File CSV atau TXT. Baris pertama berisi nama variabel.|ملف CSV أو TXT، والصف الأول أسماء المتغيرات.|CSV/TXT. 첫 행은 변수 이름입니다.|CSV ou TXT. La 1re ligne contient les noms.|CSV o TXT. La primera fila tiene los nombres.
+Yes, open file|Ya, buka file|نعم، افتح الملف|예, 파일 열기|Oui, ouvrir|Sí, abrir
+No, type it in|Belum, isi manual|لا، إدخال يدوي|아니요, 직접 입력|Non, saisir|No, escribir
+Use current data|Pakai data yang ada|استخدم البيانات الحالية|현재 데이터 사용|Données actuelles|Usar datos actuales
+Undo|↶ Urungkan|↶ تراجع|↶ 실행 취소|↶ Annuler|↶ Deshacer
+Redo|↷ Ulangi|↷ إعادة|↷ 다시 실행|↷ Rétablir|↷ Rehacer
+Sum|Σ Jumlah|Σ مجموع|Σ 합계|Σ Somme|Σ Suma
+Fill down|Isi ke bawah|تعبئة لأسفل|아래로 채우기|Recopier en bas|Rellenar abajo
+Sort A→Z|Urut A→Z|فرز تصاعدي|오름차순|Trier A→Z|Ordenar A→Z
+Sort Z→A|Urut Z→A|فرز تنازلي|내림차순|Trier Z→A|Ordenar Z→A
++ Row|+ Baris|+ صف|+ 행|+ Ligne|+ Fila
+− Row|− Baris|− صف|− 행|− Ligne|− Fila
++ Column|+ Kolom|+ عمود|+ 열|+ Colonne|+ Columna
+− Column|− Kolom|− عمود|− 열|− Colonne|− Columna
++100 rows|+100 baris|+100 صف|+100행|+100 lignes|+100 filas
+Ready|Siap|جاهز|준비|Prêt|Listo
+Input type|Jenis input|نوع الإدخال|입력 유형|Type de saisie|Tipo de entrada
+General|Umum|عام|일반|Standard|General
+Number|Angka|رقم|숫자|Nombre|Número
+Text|Teks|نص|텍스트|Texte|Texto
+Date|Tanggal|تاريخ|날짜|Date|Fecha
+Data not saved yet|Data belum tersimpan|لم تُحفظ البيانات|아직 저장되지 않음|Données non enregistrées|Datos sin guardar
+Explore|Eksplorasi|استكشاف|탐색|Explorer|Explorar
+Normality (Shapiro-Wilk)|Uji normalitas (Shapiro-Wilk)|اختبار التوزيع الطبيعي|정규성 검정|Normalité (Shapiro-Wilk)|Normalidad (Shapiro-Wilk)
+One-sample t-test|Uji-t satu sampel|اختبار t لعينة واحدة|일표본 t검정|Test t à un échantillon|Prueba t de una muestra
+Levene (homogeneity)|Levene (homogenitas)|اختبار ليفين|Levene 등분산 검정|Levene (homogénéité)|Levene (homogeneidad)
+Spearman correlation|Korelasi Spearman|ارتباط سبيرمان|Spearman 상관|Corrélation de Spearman|Correlación de Spearman
+Multiple linear regression|Regresi linear berganda|الانحدار الخطي المتعدد|다중 선형 회귀|Régression multiple|Regresión múltiple
+Home|Beranda|الرئيسية|홈|Accueil|Inicio
 Workspace|Ruang kerja|مساحة العمل|작업 공간|Espace de travail|Espacio de trabajo
 Files & data|Berkas & data|الملفات والبيانات|파일 및 데이터|Fichiers et données|Archivos y datos
 Data sheet|Lembar data|جدول البيانات|데이터 시트|Feuille de données|Hoja de datos
@@ -1915,7 +2010,7 @@ const watch={childList:true,subtree:true,characterData:true};
 const tr_=new MutationObserver(()=>{tr_.disconnect();translate(document.body);tr_.observe(document.body,watch)});
 translate(document.body);tr_.observe(document.body,watch);
 function pickLang(){
-  const list=el('div',{id:'langs',style:'display:grid;gap:8px;padding:16px'},...Object.entries(LANGS).map(([k,n])=>el('button',{type:'button',className:'btn'+(k==lang?' primary':''),textContent:n,lang:k,style:'justify-content:center',onclick:()=>{store('calc-lang',k);location.reload()}})));
+  const list=el('div',{id:'langs',style:'display:grid;gap:8px;padding:16px'},...Object.entries(LANGS).map(([k,n])=>el('button',{type:'button',className:'btn'+(k==lang?' primary':''),textContent:n,lang:k,style:'justify-content:center',onclick:()=>{store('calc-lang',k);sessionStorage.setItem('lang-picked','1');location.reload()}})));
   const wrap=el('div',{style:'position:fixed;inset:0;z-index:150;background:var(--bg);display:grid;place-content:center;justify-items:center;gap:12px;overflow:auto;padding:16px'},
     el('section',{className:'card',style:'width:min(380px,90vw)'},el('div',{className:'panel-h'},el('h2',{id:'langs',textContent:'Choose a language · Pilih bahasa'})),list));
   document.body.append(wrap);
@@ -1957,6 +2052,7 @@ int main() {
         try { res.set_content(debugPython(json::parse(req.body).at("code").get<std::string>()), "application/json"); }
         catch (const std::exception& e) { res.set_content(json{{"steps", json::array()}, {"out", ""}, {"error", e.what()}}.dump(), "application/json"); }
     });
+    auth::install(app, PORT);
     app.set_default_headers({{"Cache-Control", "no-store"}});
     // Fixed port, so saved history and theme survive restarts; a free port is used if it is taken.
 #ifndef _WIN32
